@@ -1,0 +1,179 @@
+-- Load Orion Library
+local OrionLib = loadstring(game:HttpGet("https://raw.githubusercontent.com/jensonhirst/Orion/main/source"))()
+
+-- Services
+local Players = game:GetService("Players")
+local LocalPlayer = Players.LocalPlayer
+local UserInputService = game:GetService("UserInputService")
+local TweenService = game:GetService("TweenService")
+local HttpService = game:GetService("HttpService")
+local TeleportService = game:GetService("TeleportService")
+local RunService = game:GetService("RunService")
+
+-- Create Window with new name
+local Window = OrionLib:MakeWindow({
+    Name = "PowerHub",
+    HidePremium = false,
+    SaveConfig = false,
+    ConfigFolder = "UtilHub"
+})
+
+-- Create Tab
+local MainTab = Window:MakeTab({
+    Name = "Main",
+    Icon = "rbxassetid://4483345998",
+    PremiumOnly = false
+})
+
+-- Variables
+local Humanoid
+local RootPart
+local SpawnPosition = nil
+local InfiniteJump = false
+local AutoRagdollFix = false
+
+-- Update Character References and Spawn Position
+local function UpdateCharacter()
+    local character = LocalPlayer.Character or LocalPlayer.CharacterAdded:Wait()
+    Humanoid = character:WaitForChild("Humanoid")
+    RootPart = character:WaitForChild("HumanoidRootPart")
+    
+    if not SpawnPosition then
+        SpawnPosition = RootPart.Position
+    end
+end
+
+-- Initial update
+UpdateCharacter()
+
+-- Update on respawn
+LocalPlayer.CharacterAdded:Connect(function()
+    wait(1)
+    UpdateCharacter()
+end)
+
+-- Infinite Jump Toggle
+MainTab:AddToggle({
+    Name = "Infinite Jump",
+    Default = false,
+    Callback = function(value)
+        InfiniteJump = value
+    end
+})
+
+-- Infinite Jump Logic
+UserInputService.JumpRequest:Connect(function()
+    if InfiniteJump and RootPart then
+        RootPart.Velocity = Vector3.new(0, 50, 0)
+    end
+end)
+
+-- Steal Brainrot (Teleport to Spawn with Tween)
+MainTab:AddButton({
+    Name = "Steal Brainrot",
+    Callback = function()
+        if RootPart and SpawnPosition then
+            local goal = {CFrame = CFrame.new(SpawnPosition + Vector3.new(0, 5, 0))}
+            local tweenInfo = TweenInfo.new(1.5, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
+            local tween = TweenService:Create(RootPart, tweenInfo, goal)
+            tween:Play()
+        end
+    end
+})
+
+-- Fix Ragdoll Button
+MainTab:AddButton({
+    Name = "Fix Ragdoll / Reset Body",
+    Callback = function()
+        local char = LocalPlayer.Character
+        if not char then return end
+        
+        local hrp = char:FindFirstChild("HumanoidRootPart")
+        local humanoid = char:FindFirstChildWhichIsA("Humanoid")
+        
+        if hrp and humanoid then
+            humanoid:ChangeState(Enum.HumanoidStateType.GettingUp)
+            humanoid.PlatformStand = false
+            humanoid.Sit = false
+            
+            hrp.CFrame = hrp.CFrame + Vector3.new(0, 5, 0)
+        end
+    end
+})
+
+-- Auto Ragdoll Fix Toggle
+MainTab:AddToggle({
+    Name = "Auto Ragdoll Fix",
+    Default = false,
+    Callback = function(value)
+        AutoRagdollFix = value
+    end
+})
+
+-- Auto Ragdoll Fix Logic (runs every frame)
+RunService.Heartbeat:Connect(function()
+    if AutoRagdollFix then
+        if Humanoid and RootPart then
+            if Humanoid.PlatformStand or Humanoid.Sit then
+                Humanoid:ChangeState(Enum.HumanoidStateType.GettingUp)
+                Humanoid.PlatformStand = false
+                Humanoid.Sit = false
+                RootPart.CFrame = RootPart.CFrame + Vector3.new(0, 5, 0)
+            end
+        end
+    end
+end)
+
+-- Improved Server Hop Button (multiple pages + random server)
+MainTab:AddButton({
+    Name = "Server Hop",
+    Callback = function()
+        local PlaceID = game.PlaceId
+        local currentJobId = game.JobId
+        local servers = {}
+        local cursor = nil
+        local maxPages = 3 -- number of pages to fetch
+
+        for _ = 1, maxPages do
+            local url = ("https://games.roblox.com/v1/games/%d/servers/Public?sortOrder=Asc&limit=100"):format(PlaceID)
+            if cursor then
+                url = url .. "&cursor=" .. cursor
+            end
+
+            local success, response = pcall(function()
+                return HttpService:JSONDecode(game:HttpGet(url))
+            end)
+
+            if not success or not response or not response.data then
+                break
+            end
+
+            for _, server in ipairs(response.data) do
+                if server.playing < server.maxPlayers and server.id ~= currentJobId then
+                    table.insert(servers, server.id)
+                end
+            end
+
+            if response.nextPageCursor then
+                cursor = response.nextPageCursor
+            else
+                break
+            end
+        end
+
+        if #servers > 0 then
+            local chosenServer = servers[math.random(1, #servers)]
+            TeleportService:TeleportToPlaceInstance(PlaceID, chosenServer, LocalPlayer)
+        else
+            OrionLib:MakeNotification({
+                Name = "Server Hop",
+                Content = "No available servers found to hop to after multiple attempts.",
+                Image = "rbxassetid://4483345998",
+                Time = 5
+            })
+        end
+    end
+})
+
+-- Init UI
+OrionLib:Init()
